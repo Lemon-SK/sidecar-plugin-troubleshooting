@@ -2,7 +2,7 @@
   "id": "plugin.troubleshooting",
   "name": "Troubleshooting",
   "description": "Personal troubleshooting workspaces with timestamped investigation logs and outcomes.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "sidecarCompat": "^1.1.0",
   "defaultState": "disabled",
   "permissions": ["read", "write_personal"],
@@ -37,7 +37,12 @@
   ],
   "extensions": {
     "nav": [
-      { "id": "troubleshooting-nav", "label": "Troubleshooting", "href": "/p/plugin.troubleshooting" }
+      {
+        "id": "troubleshooting-nav",
+        "label": "Troubleshooting",
+        "href": "/p/plugin.troubleshooting",
+        "icon": "assets/nav-icon.svg"
+      }
     ],
     "dashboardWidgets": [
       {

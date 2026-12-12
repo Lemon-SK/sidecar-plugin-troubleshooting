@@ -76,17 +76,17 @@ const FILTERS: readonly { id: StatusFilter; label: string }[] = [
 const STATUS_META: Readonly<Record<WorkspaceStatus, { label: string; pill: string; dot: string }>> = Object.freeze({
     active: {
         label: 'Active',
-        pill: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300',
+        pill: 'border-blue-900 bg-blue-950/60 text-blue-300',
         dot: 'bg-blue-500',
     },
     resolved: {
         label: 'Resolved',
-        pill: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        pill: 'border-emerald-900 bg-emerald-950/60 text-emerald-300',
         dot: 'bg-emerald-500',
     },
     archived: {
         label: 'Archived',
-        pill: 'border-zinc-300 bg-zinc-100 text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400',
+        pill: 'border-zinc-700 bg-zinc-800 text-zinc-300',
         dot: 'bg-zinc-400',
     },
 });
@@ -95,31 +95,31 @@ const OUTCOME_META: Readonly<Record<EntryOutcome, { label: string; hint: string;
     note: {
         label: 'Note',
         hint: 'Context or observation',
-        badge: 'border-zinc-300 bg-zinc-100 text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300',
-        rail: 'bg-zinc-400',
+        badge: 'border-zinc-700 bg-zinc-800 text-zinc-300',
+        rail: 'bg-zinc-500',
     },
     trying: {
         label: 'Trying',
         hint: 'Something in progress',
-        badge: 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300',
+        badge: 'border-blue-900 bg-blue-950/60 text-blue-300',
         rail: 'bg-blue-500',
     },
     worked: {
         label: 'Worked',
         hint: 'Solved the problem',
-        badge: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+        badge: 'border-emerald-900 bg-emerald-950/60 text-emerald-300',
         rail: 'bg-emerald-500',
     },
     partial: {
         label: 'Partial',
         hint: 'Some improvement',
-        badge: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300',
+        badge: 'border-amber-900 bg-amber-950/40 text-amber-300',
         rail: 'bg-amber-500',
     },
     failed: {
         label: 'Failed',
         hint: 'Did not work',
-        badge: 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300',
+        badge: 'border-red-900 bg-red-950/40 text-red-300',
         rail: 'bg-red-500',
     },
 });
@@ -130,6 +130,8 @@ const OUTCOME_META: Readonly<Record<EntryOutcome, { label: string; hint: string;
 
 const Svg = ({ children, className = 'h-4 w-4' }: { children: ReactNode; className?: string }) => (
     <svg
+        width={16}
+        height={16}
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -183,9 +185,10 @@ const DotIcon = ({ className }: { className?: string }) => (
     </Svg>
 );
 
-const ChevronIcon = ({ className }: { className?: string }) => (
+const SearchIcon = ({ className }: { className?: string }) => (
     <Svg className={className}>
-        <path d="m9 6 6 6-6 6" />
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="m16 16 4.5 4.5" />
     </Svg>
 );
 
@@ -311,7 +314,7 @@ const StatusPill = ({ status }: { status: WorkspaceStatus }) => {
     return (
         <span
             data-troubleshooting-status={status}
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.pill}`}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${meta.pill}`}
         >
             <span className={`h-1.5 w-1.5 rounded-full ${meta.dot}`} aria-hidden="true" />
             {meta.label}
@@ -325,7 +328,7 @@ const OutcomeBadge = ({ outcome }: { outcome: EntryOutcome }) => {
         <span
             data-troubleshooting-outcome={outcome}
             title={meta.hint}
-            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badge}`}
+            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${meta.badge}`}
         >
             {meta.label}
         </span>
@@ -365,6 +368,8 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
     const [error, setError] = useState<string | null>(null);
     const [pending, setPending] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [stats, setStats] = useState({ total: 0, active: 0, resolved: 0 });
 
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [detail, setDetail] = useState<Workspace | null>(null);
@@ -425,9 +430,25 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
         }
     }, [base]);
 
+    /** Counts for the stat strip come from the unfiltered list, so the strip never follows the sidebar filter. */
+    const loadStats = useCallback(async () => {
+        try {
+            const parsed = parseList(await call(`${base}/workspaces?status=all`));
+            if (parsed.error) return;
+            setStats({
+                total: parsed.items.length,
+                active: parsed.items.filter(item => item.status === 'active').length,
+                resolved: parsed.items.filter(item => item.status === 'resolved').length,
+            });
+        } catch {
+            /* keep the last known numbers */
+        }
+    }, [base]);
+
     useEffect(() => {
         void loadList('active');
-    }, [loadList]);
+        void loadStats();
+    }, [loadList, loadStats]);
 
     useEffect(() => {
         if (!selectedId) {
@@ -457,8 +478,9 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
     /** Refresh both panes; the detail is only reloaded while its workspace is still part of the visible filter. */
     const refresh = useCallback(async (id: string | null, next: StatusFilter = filter) => {
         const list = await loadList(next);
+        void loadStats();
         if (id && list.some(item => item.id === id)) await loadDetail(id);
-    }, [filter, loadDetail, loadList]);
+    }, [filter, loadDetail, loadList, loadStats]);
 
     const chooseFilter = (next: StatusFilter) => {
         setFilter(next);
@@ -481,6 +503,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
             setNewTitle('');
             setFilter('active');
             await loadList('active');
+            void loadStats();
             if (created) setSelectedId(created.id);
         } catch {
             setError(ERROR_COPY.unavailable);
@@ -564,6 +587,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
         } finally {
             setPending(null);
             await loadList(filter);
+            void loadStats();
         }
     };
 
@@ -649,162 +673,180 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
         }
     }, [filter]);
 
+    const visibleItems = useMemo(() => {
+        const needle = searchQuery.trim().toLowerCase();
+        if (needle.length === 0) return items;
+        return items.filter(item => item.title.toLowerCase().includes(needle) || item.issue.toLowerCase().includes(needle));
+    }, [items, searchQuery]);
+
     return (
-        <section
-            className="app-panel flex flex-col gap-4 p-4 sm:p-5"
-            data-plugin-extension="troubleshooting-home"
-            data-troubleshooting-subpath={subpathLabel}
-        >
-            <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="flex flex-col gap-1">
-                    <p className="app-eyebrow flex items-center gap-1.5">
-                        <WrenchIcon className="h-3.5 w-3.5" />
-                        Troubleshooting
-                    </p>
-                    <h2 className="app-title">Investigation workspaces</h2>
-                    <p className="app-subtitle">
-                        One workspace per problem, with a timestamped log of what you tried and what it did. Private to you and
-                        stored in this plugin’s own schema.
-                    </p>
-                </div>
+        <div className="space-y-6" data-plugin-extension="troubleshooting-home" data-troubleshooting-subpath={subpathLabel}>
+            {/* ------------------------------ action row ------------------------------ */}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+                <label htmlFor="troubleshooting-new-title" className="sr-only">New workspace title</label>
+                <input
+                    id="troubleshooting-new-title"
+                    value={newTitle}
+                    onChange={event => setNewTitle(event.target.value)}
+                    onKeyDown={event => { if (event.key === 'Enter') void createWorkspace(); }}
+                    maxLength={MAX_TITLE}
+                    placeholder="What is broken?"
+                    disabled={pending === 'create'}
+                    className="app-control h-10 w-full px-3 text-sm sm:max-w-xs"
+                    data-troubleshooting-new-title
+                />
+                <button
+                    type="button"
+                    onClick={() => { void createWorkspace(); }}
+                    disabled={pending === 'create' || newTitle.trim().length === 0}
+                    className="app-primary-button app-touch-target shrink-0"
+                    data-troubleshooting-create
+                >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    {pending === 'create' ? 'Adding…' : 'New workspace'}
+                </button>
                 <button
                     type="button"
                     onClick={() => { void importLegacy(); }}
                     disabled={pending === 'import'}
                     data-troubleshooting-import
-                    className="app-secondary-button shrink-0 text-xs"
+                    className="app-secondary-button shrink-0"
                     title="Copy your legacy troubleshooting workspaces into this plugin (safe to run more than once)"
                 >
                     <DownloadIcon className="h-3.5 w-3.5" />
                     {pending === 'import' ? 'Importing…' : 'Import legacy data'}
                 </button>
-            </header>
+            </div>
+
+            {/* ------------------------------- stat strip ------------------------------ */}
+            <div className="grid gap-4 sm:grid-cols-3">
+                <div className="app-panel p-4">
+                    <p className="app-section-label">Total</p>
+                    <p className="mt-2 text-2xl font-semibold text-white" data-troubleshooting-stat="total">{stats.total}</p>
+                </div>
+                <div className="app-panel p-4">
+                    <p className="app-section-label">Active</p>
+                    <p className="mt-2 text-2xl font-semibold text-blue-400" data-troubleshooting-stat="active">{stats.active}</p>
+                </div>
+                <div className="app-panel p-4">
+                    <p className="app-section-label">Resolved</p>
+                    <p className="mt-2 text-2xl font-semibold text-emerald-400" data-troubleshooting-stat="resolved">{stats.resolved}</p>
+                </div>
+            </div>
 
             {error && <ErrorNote message={error} onDismiss={() => setError(null)} />}
             {notice && !error && (
                 <p
                     data-troubleshooting-notice
-                    className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-xs leading-5 text-emerald-700 dark:text-emerald-300"
+                    className="rounded-lg border border-emerald-900 bg-emerald-950/60 px-3 py-2 text-sm leading-5 text-emerald-300"
                 >
                     {notice}
                 </p>
             )}
 
-            <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
-                {/* ----------------------------- sidebar ----------------------------- */}
-                <aside className="flex min-w-0 flex-col gap-3">
-                    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Workspace filter">
-                        {FILTERS.map(entry => (
-                            <button
-                                key={entry.id}
-                                type="button"
-                                onClick={() => chooseFilter(entry.id)}
-                                aria-pressed={filter === entry.id}
-                                data-troubleshooting-filter={entry.id}
-                                className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                                    filter === entry.id
-                                        ? 'border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300'
-                                        : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
-                                }`}
-                            >
-                                {entry.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                        <FieldLabel htmlFor="troubleshooting-new-title">New workspace</FieldLabel>
-                        <div className="flex items-center gap-2">
+            {/* ------------------------------ master/detail ----------------------------- */}
+            <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
+                <aside className="app-panel min-w-0 self-start overflow-hidden lg:sticky lg:top-6">
+                    <div className="space-y-3 border-b border-zinc-800 p-4">
+                        <div className="relative">
+                            <SearchIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
                             <input
-                                id="troubleshooting-new-title"
-                                value={newTitle}
-                                onChange={event => setNewTitle(event.target.value)}
-                                onKeyDown={event => { if (event.key === 'Enter') void createWorkspace(); }}
-                                maxLength={MAX_TITLE}
-                                placeholder="What is broken?"
-                                disabled={pending === 'create'}
-                                className="app-control h-9 w-full min-w-0 px-3 text-sm"
-                                data-troubleshooting-new-title
+                                value={searchQuery}
+                                onChange={event => setSearchQuery(event.target.value)}
+                                placeholder="Search workspaces..."
+                                aria-label="Search troubleshooting workspaces"
+                                className="app-control h-9 w-full pl-9 pr-3 text-sm"
                             />
-                            <button
-                                type="button"
-                                onClick={() => { void createWorkspace(); }}
-                                disabled={pending === 'create' || newTitle.trim().length === 0}
-                                className="app-primary-button shrink-0 text-xs"
-                                data-troubleshooting-create
-                            >
-                                <PlusIcon className="h-3.5 w-3.5" />
-                                {pending === 'create' ? 'Adding…' : 'Add'}
-                            </button>
                         </div>
+                        <label htmlFor="troubleshooting-status-filter" className="sr-only">Status filter</label>
+                        <select
+                            id="troubleshooting-status-filter"
+                            value={filter}
+                            onChange={event => chooseFilter(event.target.value as StatusFilter)}
+                            aria-label="Filter troubleshooting workspaces"
+                            className="app-control h-9 w-full px-3 text-sm"
+                        >
+                            <option value="all" data-troubleshooting-filter="all">All statuses</option>
+                            {FILTERS.filter(entry => entry.id !== 'all').map(entry => (
+                                <option key={entry.id} value={entry.id} data-troubleshooting-filter={entry.id}>
+                                    {entry.label}
+                                </option>
+                            ))}
+                        </select>
                     </div>
 
-                    {loading ? (
-                        <p className="text-xs leading-5 text-zinc-500" data-troubleshooting-loading>Loading workspaces…</p>
-                    ) : items.length === 0 ? (
-                        <p className="app-panel-muted px-3 py-4 text-xs leading-5 text-zinc-500" data-troubleshooting-empty>
-                            {emptyCopy}
-                        </p>
-                    ) : (
-                        <ul className="flex max-h-[32rem] flex-col gap-1.5 overflow-y-auto pr-1" data-troubleshooting-list>
-                            {items.map(item => {
-                                const active = item.id === selectedId;
-                                return (
-                                    <li key={item.id}>
-                                        <button
-                                            type="button"
-                                            onClick={() => setSelectedId(item.id)}
-                                            aria-current={active ? 'true' : undefined}
-                                            data-troubleshooting-workspace-id={item.id}
-                                            className={`flex w-full flex-col gap-1 rounded-xl border px-3 py-2 text-left transition ${
-                                                active
-                                                    ? 'border-blue-500/50 bg-blue-500/5'
-                                                    : 'border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900'
-                                            }`}
-                                        >
-                                            <span className="flex items-start justify-between gap-2">
-                                                <span className="min-w-0 truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                                                    {item.title}
-                                                </span>
-                                                <ChevronIcon className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${active ? 'text-blue-600 dark:text-blue-400' : 'text-zinc-400'}`} />
-                                            </span>
-                                            <span className="flex flex-wrap items-center gap-1.5">
-                                                <StatusPill status={item.status} />
-                                                <span className="text-[11px] text-zinc-500">
-                                                    {item.entry_count === 1 ? '1 entry' : `${item.entry_count} entries`}
-                                                    {item.updated_at ? ` · ${formatDay(item.updated_at)}` : ''}
-                                                </span>
-                                            </span>
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    )}
+                    <div className="max-h-[620px] overflow-y-auto p-2">
+                        {loading ? (
+                            <p className="px-2 py-8 text-center text-xs leading-5 text-zinc-500" data-troubleshooting-loading>
+                                Loading workspaces…
+                            </p>
+                        ) : visibleItems.length === 0 ? (
+                            <div className="px-3 py-10 text-center" data-troubleshooting-empty>
+                                <WrenchIcon className="mx-auto h-5 w-5 text-zinc-700" />
+                                <p className="mt-3 text-sm font-medium text-zinc-400">No workspaces found</p>
+                                <p className="mt-1 text-xs leading-5 text-zinc-600">{emptyCopy}</p>
+                            </div>
+                        ) : (
+                            <ul className="flex flex-col" data-troubleshooting-list>
+                                {visibleItems.map(item => {
+                                    const active = item.id === selectedId;
+                                    return (
+                                        <li key={item.id}>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedId(item.id)}
+                                                aria-current={active ? 'true' : undefined}
+                                                data-troubleshooting-workspace-id={item.id}
+                                                className={`mb-1 w-full rounded-lg border px-3 py-3 text-left transition-colors ${
+                                                    active
+                                                        ? 'border-zinc-700 bg-zinc-800/80'
+                                                        : 'border-transparent hover:bg-zinc-900'
+                                                }`}
+                                            >
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <span className="min-w-0 truncate text-sm font-semibold text-zinc-100">{item.title}</span>
+                                                    <StatusPill status={item.status} />
+                                                </div>
+                                                {item.issue && (
+                                                    <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-zinc-500">{item.issue}</p>
+                                                )}
+                                                <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-600">
+                                                    <span>{item.entry_count === 1 ? '1 entry' : `${item.entry_count} entries`}</span>
+                                                    <span>{formatWhen(item.updated_at)}</span>
+                                                </div>
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </div>
                 </aside>
 
-                {/* ------------------------------ detail ------------------------------ */}
-                <div className="flex min-w-0 flex-col gap-4">
+                <div className="min-w-0 space-y-5">
                     {!detail ? (
-                        <div className="app-empty-state flex-col gap-2 px-6 py-10" data-troubleshooting-no-selection>
-                            <WrenchIcon className="h-5 w-5" />
-                            <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">Select a workspace</p>
-                            <p className="max-w-sm text-xs leading-5">
-                                Every workspace keeps the problem, the environment and a chronological log of everything you tried.
-                            </p>
+                        <div className="app-panel flex min-h-[420px] items-center justify-center p-8 text-center" data-troubleshooting-no-selection>
+                            <div>
+                                <WrenchIcon className="mx-auto h-6 w-6 text-zinc-700" />
+                                <h2 className="mt-4 text-lg font-semibold text-zinc-200">Choose or create a workspace</h2>
+                                <p className="mt-2 max-w-sm text-sm leading-6 text-zinc-500">
+                                    Use a workspace to keep the problem, the environment and every attempt in one place.
+                                </p>
+                            </div>
                         </div>
                     ) : (
                         <>
-                            <section className="flex flex-col gap-3" aria-label="Workspace">
-                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                    <div className="flex min-w-0 flex-col gap-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100" data-troubleshooting-title>
+                            <section className="app-panel overflow-hidden" aria-label="Workspace">
+                                <div className="flex flex-col gap-4 border-b border-zinc-800 p-5 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="min-w-0">
+                                        <p className="app-section-label">Workspace details</p>
+                                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                                            <h3 className="truncate text-base font-semibold text-white" data-troubleshooting-title>
                                                 {detail.title}
                                             </h3>
                                             <StatusPill status={detail.status} />
                                         </div>
-                                        <p className="text-[11px] leading-5 text-zinc-500">
+                                        <p className="mt-1 text-[10px] leading-4 text-zinc-600">
                                             Created {formatWhen(detail.created_at) || 'unknown'}
                                             {detail.updated_at ? ` · updated ${formatWhen(detail.updated_at)}` : ''}
                                             {detail.resolved_at ? ` · resolved ${formatWhen(detail.resolved_at)}` : ''}
@@ -844,7 +886,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                     </div>
                                 </div>
 
-                                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Workspace status">
+                                <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800 px-5 py-4" role="group" aria-label="Workspace status">
                                     <span className="app-section-label mr-1">Status</span>
                                     {STATUSES.map(status => (
                                         <button
@@ -854,10 +896,10 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                             disabled={pending === 'status' || detail.status === status}
                                             aria-pressed={detail.status === status}
                                             data-troubleshooting-set-status={status}
-                                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-70 ${
+                                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide transition disabled:opacity-70 ${
                                                 detail.status === status
                                                     ? STATUS_META[status].pill
-                                                    : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                                    : 'border-zinc-800 text-zinc-400 hover:bg-zinc-900'
                                             }`}
                                         >
                                             {detail.status === status && <CheckIcon className="h-3 w-3" />}
@@ -866,7 +908,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                     ))}
                                 </div>
 
-                                <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="grid gap-4 p-5 sm:grid-cols-2">
                                     <div className="flex flex-col gap-1.5 sm:col-span-2">
                                         <FieldLabel htmlFor="troubleshooting-draft-title">Title</FieldLabel>
                                         <input
@@ -898,7 +940,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                             value={draftEnvironment}
                                             onChange={event => setDraftEnvironment(event.target.value)}
                                             maxLength={MAX_TEXT}
-                                            rows={3}
+                                            rows={4}
                                             placeholder="Device, OS, version, network…"
                                             className="app-control w-full px-3 py-2 text-sm leading-6"
                                             data-troubleshooting-draft-environment
@@ -911,7 +953,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                             value={draftResolution}
                                             onChange={event => setDraftResolution(event.target.value)}
                                             maxLength={MAX_TEXT}
-                                            rows={3}
+                                            rows={4}
                                             placeholder="What actually fixed it (fill in when you know)"
                                             className="app-control w-full px-3 py-2 text-sm leading-6"
                                             data-troubleshooting-draft-resolution
@@ -919,7 +961,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                     </div>
                                 </div>
 
-                                <div className="flex items-center gap-2">
+                                <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 px-5 py-4">
                                     <button
                                         type="button"
                                         onClick={() => { void saveWorkspace(); }}
@@ -942,112 +984,142 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                                     >
                                         Reset fields
                                     </button>
+                                    {detailLoading && <span className="text-[11px] text-zinc-500">Refreshing…</span>}
                                 </div>
                             </section>
 
-                            {/* --------------------------- investigation log --------------------------- */}
-                            <section className="flex flex-col gap-3 border-t border-zinc-200 pt-4 dark:border-zinc-800" aria-label="Investigation log">
-                                <header className="flex items-center justify-between gap-2">
-                                    <h4 className="app-section-label">Investigation log</h4>
-                                    <span className="text-[11px] text-zinc-500">
+                            {/* --------------------------- investigation record --------------------------- */}
+                            <section className="space-y-3" aria-label="Investigation log">
+                                <div className="flex items-center justify-between gap-3">
+                                    <div>
+                                        <p className="app-section-label">Investigation record</p>
+                                        <h2 className="mt-1 text-xl font-semibold text-white">Timeline</h2>
+                                    </div>
+                                    <span className="rounded-full border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 text-[10px] font-semibold text-zinc-400">
                                         {entries.length === 1 ? '1 entry' : `${entries.length} entries`}
-                                        {detailLoading ? ' · refreshing…' : ''}
                                     </span>
-                                </header>
+                                </div>
 
                                 {entries.length === 0 ? (
-                                    <p className="app-panel-muted px-3 py-4 text-xs leading-5 text-zinc-500" data-troubleshooting-log-empty>
-                                        Nothing logged yet. Write down the first thing you tried — a failed attempt is worth as much as a
-                                        successful one.
-                                    </p>
+                                    <div className="app-panel p-10 text-center" data-troubleshooting-log-empty>
+                                        <p className="text-sm font-medium text-zinc-300">No investigation entries yet</p>
+                                        <p className="mt-1 text-xs leading-5 text-zinc-600">
+                                            Add what you try as you work so the successful path is easy to reconstruct.
+                                        </p>
+                                    </div>
                                 ) : (
-                                    <ol className="flex flex-col gap-2" data-troubleshooting-log>
-                                        {entries.map(entry => {
+                                    <ol className="space-y-3" data-troubleshooting-log>
+                                        {entries.map((entry, index) => {
                                             const meta = OUTCOME_META[entry.outcome];
                                             const isStatusChange = entry.kind === 'status_change';
+                                            const stepNumber = entries
+                                                .slice(0, index + 1)
+                                                .filter(candidate => candidate.kind !== 'status_change')
+                                                .length;
                                             return (
-                                                <li key={entry.id} className="flex gap-3" data-troubleshooting-entry-id={entry.id}>
-                                                    <div className="flex flex-col items-center pt-1">
-                                                        <span className={`h-2 w-2 shrink-0 rounded-full ${meta.rail}`} aria-hidden="true" />
-                                                        <span className="mt-1 w-px flex-1 bg-zinc-200 dark:bg-zinc-800" aria-hidden="true" />
-                                                    </div>
-                                                    <div className="app-panel-muted min-w-0 flex-1 px-3 py-2">
-                                                        <div className="flex flex-wrap items-center gap-1.5">
-                                                            {isStatusChange ? (
-                                                                <span className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400">
-                                                                    Status change
-                                                                </span>
-                                                            ) : (
-                                                                <OutcomeBadge outcome={entry.outcome} />
-                                                            )}
-                                                            <span className="text-[11px] text-zinc-500">{formatWhen(entry.created_at)}</span>
+                                                <li
+                                                    key={entry.id}
+                                                    data-troubleshooting-entry-id={entry.id}
+                                                    className="app-panel relative overflow-hidden p-5"
+                                                >
+                                                    <span
+                                                        className={`absolute inset-y-0 left-0 w-1 ${isStatusChange ? 'bg-zinc-500' : meta.rail}`}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <div className="flex flex-wrap items-start justify-between gap-3 pl-1">
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span
+                                                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
+                                                                    isStatusChange
+                                                                        ? 'border-zinc-700 bg-zinc-800 text-zinc-300'
+                                                                        : meta.badge
+                                                                }`}
+                                                            >
+                                                                {isStatusChange ? 'Status change' : meta.label}
+                                                            </span>
                                                             {!isStatusChange && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => { void removeEntry(entry); }}
-                                                                    disabled={pending === entry.id}
-                                                                    title="Delete this entry"
-                                                                    aria-label="Delete this entry"
-                                                                    data-troubleshooting-delete-entry={entry.id}
-                                                                    className="ml-auto rounded-md p-1 text-zinc-400 transition hover:bg-red-500/10 hover:text-red-600 disabled:opacity-50 dark:hover:text-red-400"
-                                                                >
-                                                                    <TrashIcon className="h-3.5 w-3.5" />
-                                                                </button>
+                                                                <span className="text-[10px] font-medium text-zinc-600">Step {stepNumber}</span>
                                                             )}
+                                                            <span className="text-[10px] text-zinc-600">{formatWhen(entry.created_at)}</span>
                                                         </div>
-                                                        <p className={`mt-1 whitespace-pre-wrap break-words text-sm leading-6 ${isStatusChange ? 'italic text-zinc-500' : 'text-zinc-800 dark:text-zinc-200'}`}>
-                                                            {entry.content}
-                                                        </p>
+                                                        {!isStatusChange && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => { void removeEntry(entry); }}
+                                                                disabled={pending === entry.id}
+                                                                title="Delete this entry"
+                                                                aria-label="Delete this entry"
+                                                                data-troubleshooting-delete-entry={entry.id}
+                                                                className="rounded-md p-1.5 text-zinc-500 transition hover:bg-zinc-800 hover:text-red-400 disabled:opacity-40"
+                                                            >
+                                                                <TrashIcon className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        )}
                                                     </div>
+                                                    <p
+                                                        className={`mt-3 whitespace-pre-wrap break-words pl-1 text-sm leading-6 ${
+                                                            isStatusChange ? 'italic text-zinc-500' : 'text-zinc-200'
+                                                        }`}
+                                                    >
+                                                        {entry.content}
+                                                    </p>
                                                 </li>
                                             );
                                         })}
                                     </ol>
                                 )}
 
-                                <div className="flex flex-col gap-2">
-                                    <FieldLabel htmlFor="troubleshooting-entry">Add an entry</FieldLabel>
-                                    <textarea
-                                        id="troubleshooting-entry"
-                                        value={entryContent}
-                                        onChange={event => setEntryContent(event.target.value)}
-                                        maxLength={MAX_CONTENT}
-                                        rows={3}
-                                        placeholder="What did you try, and what happened?"
-                                        className="app-control w-full px-3 py-2 text-sm leading-6"
-                                        data-troubleshooting-entry-content
-                                    />
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Entry outcome">
-                                            {OUTCOMES.map(outcome => (
-                                                <button
-                                                    key={outcome}
-                                                    type="button"
-                                                    onClick={() => setEntryOutcome(outcome)}
-                                                    aria-pressed={entryOutcome === outcome}
-                                                    title={OUTCOME_META[outcome].hint}
-                                                    data-troubleshooting-outcome-option={outcome}
-                                                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                                                        entryOutcome === outcome
-                                                            ? OUTCOME_META[outcome].badge
-                                                            : 'border-zinc-200 text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-400 dark:hover:bg-zinc-800'
-                                                    }`}
-                                                >
-                                                    <DotIcon className="h-3 w-3" />
-                                                    {OUTCOME_META[outcome].label}
-                                                </button>
-                                            ))}
+                                <div className="app-panel overflow-hidden">
+                                    <div className="border-b border-zinc-800 p-5">
+                                        <p className="app-section-label">Add to timeline</p>
+                                        <h3 className="mt-1 text-base font-semibold text-zinc-100">What happened next?</h3>
+                                    </div>
+                                    <div className="space-y-4 p-5">
+                                        <div className="flex flex-col gap-1.5">
+                                            <FieldLabel htmlFor="troubleshooting-entry">Notes</FieldLabel>
+                                            <textarea
+                                                id="troubleshooting-entry"
+                                                value={entryContent}
+                                                onChange={event => setEntryContent(event.target.value)}
+                                                maxLength={MAX_CONTENT}
+                                                rows={4}
+                                                placeholder="What did you try, and what happened?"
+                                                className="app-control w-full px-3 py-2 text-sm leading-6"
+                                                data-troubleshooting-entry-content
+                                            />
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => { void addEntry(); }}
-                                            disabled={pending === 'entry' || entryContent.trim().length === 0}
-                                            className="app-primary-button shrink-0 text-xs"
-                                            data-troubleshooting-add-entry
-                                        >
-                                            <PlusIcon className="h-3.5 w-3.5" />
-                                            {pending === 'entry' ? 'Adding…' : 'Add entry'}
-                                        </button>
+                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Entry outcome">
+                                                {OUTCOMES.map(outcome => (
+                                                    <button
+                                                        key={outcome}
+                                                        type="button"
+                                                        onClick={() => setEntryOutcome(outcome)}
+                                                        aria-pressed={entryOutcome === outcome}
+                                                        title={OUTCOME_META[outcome].hint}
+                                                        data-troubleshooting-outcome-option={outcome}
+                                                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide transition ${
+                                                            entryOutcome === outcome
+                                                                ? OUTCOME_META[outcome].badge
+                                                                : 'border-zinc-800 text-zinc-400 hover:bg-zinc-900'
+                                                        }`}
+                                                    >
+                                                        <DotIcon className="h-3 w-3" />
+                                                        {OUTCOME_META[outcome].label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => { void addEntry(); }}
+                                                disabled={pending === 'entry' || entryContent.trim().length === 0}
+                                                className="app-primary-button shrink-0 text-xs"
+                                                data-troubleshooting-add-entry
+                                            >
+                                                <PlusIcon className="h-3.5 w-3.5" />
+                                                {pending === 'entry' ? 'Adding…' : 'Add entry'}
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </section>
@@ -1055,7 +1127,7 @@ export const TroubleshootingPage = ({ subpath, apiBase = DEFAULT_API_BASE }: Pag
                     )}
                 </div>
             </div>
-        </section>
+        </div>
     );
 };
 
@@ -1096,7 +1168,7 @@ export const TroubleshootingSummaryWidget = ({ accountDisplayName }: WidgetProps
                     <WrenchIcon className="h-3.5 w-3.5" />
                     Troubleshooting
                 </p>
-                <h3 className="app-title">Active workspaces</h3>
+                <h3 className="text-base font-semibold">Active workspaces</h3>
             </header>
             {failed ? (
                 <p className="app-subtitle">Troubleshooting is unavailable right now.</p>
